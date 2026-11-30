@@ -1,6 +1,7 @@
 extends "res://src/game/billet_preview.gd"
 
 const IndexRay := preload("res://src/vr/index_pickup_ray.gd")
+const ToolPhysics := preload("res://src/game/forge_tool_physics.gd")
 const ForgeMotion := preload("res://src/game/forge_solid_motion.gd")
 const PropInventory := preload("res://src/game/forge_prop_inventory.gd")
 const WorldTools = preload("res://src/vr/world_tool_grip.gd")
@@ -34,6 +35,7 @@ var _teleport := Teleport.new()
 var _landing := MeshInstance3D.new()
 var _teleport_beam: MeshInstance3D
 var _frame_report := 0.0
+var _locomotion_changed_pose := false
 
 
 func _ready() -> void:
@@ -150,11 +152,10 @@ func _build_tools() -> void:
 	_tools.tools = [
 		{"name": "Hammer", "kind": "hammer", "pose": Transform3D(Basis.IDENTITY, Vector3(0.14, 0.045, 0.11)), "mesh": _hammer,
 			"offset": hammer_offset, "aim_offset": _face_offset, "impact_offset": _face_offset,
-			"collision_bounds": hammer_bounds,
-			"fall": 0.0, "clearance": -hammer_bounds.position.y},
+			"collision_bounds": hammer_bounds},
 		{"name": "Tongs", "kind": "tongs", "pose": Transform3D(Basis.IDENTITY, Vector3(-0.15, 0.014, 0.11)), "mesh": tongs,
 			"offset": Vector3.ZERO, "aim_offset": Vector3.FORWARD * 0.045,
-			"aim_radius": 0.115, "fall": 0.0, "clearance": 0.008, "collision_bounds": tong_bounds},
+			"aim_radius": 0.115, "collision_bounds": tong_bounds},
 	]
 
 	_tools.tools.append_array(PropInventory.register(_room, self))
@@ -165,6 +166,11 @@ func _build_tools() -> void:
 		if mesh.name != &"Tank liquid surface":
 			_pickup_blockers.append({"pose": stage_from_world * mesh.global_transform,
 				"aim_bounds": mesh.get_aabb()})
+	ToolPhysics.build_room(self, _room, Teleport.FLOOR)
+	for tool: Dictionary in _tools.tools:
+		var mass: float = session.config.hammer_mass_kg if tool.kind == "hammer" else _settings.release_prop_mass_kg
+		ToolPhysics.register_tool(self, tool, mass,
+			_settings.release_friction, _settings.release_bounce)
 	_billet_tool = _tools.tools.size()
 	_tools.tools.append({"name": "Working billet", "kind": "billet", "pose": Transform3D.IDENTITY,
 		"aim_bounds": AABB(), "reach_m": _settings.billet_grab_reach_m})
@@ -223,6 +229,11 @@ func _build_landing_marker() -> void:
 
 
 func _update_tools(delta: float, right: Dictionary, left: Dictionary) -> void:
+	var previous_poses: Array[Transform3D] = []
+	for index in _billet_tool:
+		var tool := _tools.tools[index]
+		ToolPhysics.read_pose(tool)
+		previous_poses.append(tool.pose)
 	_update_billet_pickup_bounds()
 	_update_tool_hand(0, _tools, _left_tools.held, right, delta)
 	_update_tool_hand(1, _left_tools, _tools.held, left, delta)
@@ -230,21 +241,9 @@ func _update_tools(delta: float, right: Dictionary, left: Dictionary) -> void:
 		_grab.release()
 	for index in _billet_tool:
 		var tool := _tools.tools[index]
+		var held := index == _tools.held or index == _left_tools.held
+		ToolPhysics.update(tool, previous_poses[index], held, 0.0 if _locomotion_changed_pose else delta)
 		var pose: Transform3D = tool.pose
-		if index == _tools.held or index == _left_tools.held:
-			tool.fall = 0.0
-			tool.anchored = false
-		elif not tool.get("anchored", false):
-			var rotated: AABB = Transform3D(pose.basis, Vector3.ZERO) * _tool_bounds(tool)
-			var support := _support_height(pose.origin) - rotated.position.y
-			tool.fall += delta * 9.81
-			var desired := pose
-			desired.origin.y = maxf(minf(support, pose.origin.y), pose.origin.y - tool.fall * delta)
-			var settled: Transform3D = _constrain_tool(tool, desired)
-			if settled.origin.y > desired.origin.y or settled.origin.y <= support:
-				tool.fall = 0.0
-			pose = settled
-			tool.pose = pose
 		tool.mesh.transform = pose.translated_local(tool.offset)
 
 
@@ -334,6 +333,7 @@ func _held_hammer() -> int:
 	return -1
 
 func _update_teleport() -> void:
+	_locomotion_changed_pose = false
 	var stage_from_world := global_transform.affine_inverse()
 	var right: Dictionary = _tracking.teleport_input(false)
 	var left: Dictionary = _tracking.teleport_input(true)
@@ -342,6 +342,7 @@ func _update_teleport() -> void:
 		_tracking.global_transform = Teleport.turn_about_head(
 			_tracking.global_transform, _tracking.head_position(), turn)
 		_sweep.reset_tracking()
+		_locomotion_changed_pose = true
 		right = _tracking.teleport_input(false)
 	var inputs: Array[Dictionary] = [right]
 	for sample in inputs:
@@ -351,6 +352,7 @@ func _update_teleport() -> void:
 	if destination is Vector3:
 		_tracking.position += Teleport.room_shift(destination, to_local(_tracking.head_position()))
 		_sweep.reset_tracking()
+		_locomotion_changed_pose = true
 	_landing.visible = _teleport.landing is Vector3
 	_teleport_beam.hide()
 	if _landing.visible:

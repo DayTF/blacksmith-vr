@@ -82,6 +82,9 @@ jobs:
       - name: Verify pickup visibility in the forge room
         run: godot --headless --xr-mode off --path "$RUNNER_TEMP/blacksmith-validation" --script tests/verify_pickup_visibility.gd
 
+      - name: Verify Jolt tool drops
+        run: godot --headless --xr-mode off --path "$RUNNER_TEMP/blacksmith-validation" --script tests/verify_tool_drop.gd
+
       - name: Measure tracked fixture compression
         run: godot --headless --path "$RUNNER_TEMP/blacksmith-validation" --script tests/measure_tracked_compression.gd
 

@@ -54,5 +54,4 @@ static func _prop(stage: Node3D, label: String, kind: String, meshes: Array,
 		var part: AABB = mesh.transform * mesh.get_aabb()
 		bounds = part if index == 0 else bounds.merge(part)
 	return {"name": label, "kind": kind, "mesh": holder, "pose": holder.transform,
-		"aim_bounds": bounds, "offset": Vector3.ZERO, "clearance": -bounds.position.y,
-		"anchored": true, "fall": 0.0}
+		"aim_bounds": bounds, "offset": Vector3.ZERO}
