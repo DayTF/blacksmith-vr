@@ -1255,3 +1255,14 @@ phase-fraction changes and latent heat. The paper attributes a slowdown
 near 660 °C in hotter water to phase transformation. Its independent
 boiling heat-flux experiment uses a gold specimen. These comparisons inform
 equipment research. The preview still uses its existing tuning.
+
+
+## Controller aim and snap turning (#140)
+
+Controller pickup uses the OpenXR aim pose with the grip pose as fallback.
+The trigger brings an aimed object to the corresponding grip. Index pointing
+and pinch remain available for optical tracking. The left stick snaps 45°
+around the headset on a sideways deflection and rearms at center. The right
+stick aims floor teleport, with release selecting the last valid marker.
+Godot XR Tools provides comparable components. The existing rig remains in
+use while the add-on's Godot 4.7 compatibility fixes are in development.

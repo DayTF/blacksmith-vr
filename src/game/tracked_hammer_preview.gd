@@ -335,7 +335,15 @@ func _held_hammer() -> int:
 
 func _update_teleport() -> void:
 	var stage_from_world := global_transform.affine_inverse()
-	var inputs: Array[Dictionary] = [_tracking.teleport_input(false), _tracking.teleport_input(true)]
+	var right: Dictionary = _tracking.teleport_input(false)
+	var left: Dictionary = _tracking.teleport_input(true)
+	var turn := _teleport.snap_angle(left.get("stick", Vector2.INF))
+	if not is_zero_approx(turn) and _teleport.active_hand < 0 and not left.is_empty():
+		_tracking.global_transform = Teleport.turn_about_head(
+			_tracking.global_transform, _tracking.head_position(), turn)
+		_sweep.reset_tracking()
+		right = _tracking.teleport_input(false)
+	var inputs: Array[Dictionary] = [right]
 	for sample in inputs:
 		if not sample.is_empty():
 			sample.pose = stage_from_world * sample.pose
