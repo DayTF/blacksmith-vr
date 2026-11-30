@@ -57,6 +57,18 @@ projects outside the repository.
 - `assets/`, `data/`, `shaders/`, `tests/sim/`: assets, JSON, shaders and headless
   simulation suites respectively. `tests/run_all.gd` is the suite entrypoint.
 
+## Reuse existing tools and libraries
+
+- Check the project and Godot's built-in features before implementing a
+  subsystem. Reuse existing code and engine components that fit. For example,
+  use Jolt for rigid-body drops and contacts, and OpenXR for tracking and input.
+- Where built-ins leave a gap, evaluate maintained Godot add-ons or libraries
+  for compatibility with the pinned engine version, target platforms and
+  existing architecture. Use the parts that fit, with a thin adapter if needed.
+- Write custom code for behavior the reusable components cannot provide,
+  including the granular forging rules. Keep those rules independently
+  callable through the simulation layer.
+
 ## Accepted simulation and material design
 
 ### Granular matter and mechanics
@@ -1255,24 +1267,3 @@ phase-fraction changes and latent heat. The paper attributes a slowdown
 near 660 °C in hotter water to phase transformation. Its independent
 boiling heat-flux experiment uses a gold specimen. These comparisons inform
 equipment research. The preview still uses its existing tuning.
-
-
-## Controller aim and snap turning (#140)
-
-Controller pickup uses the OpenXR aim pose with the grip pose as fallback.
-The trigger brings an aimed object to the corresponding grip. Index pointing
-and pinch remain available for optical tracking. The left stick snaps 45°
-around the headset on a sideways deflection and rearms at center. The right
-stick aims floor teleport, with release selecting the last valid marker.
-Godot XR Tools provides comparable components. The existing rig remains in
-use while the add-on's Godot 4.7 compatibility fixes are in development.
-
-
-## Released tool physics (#139)
-
-Released tools and loose props use Godot's Jolt rigid bodies and room
-colliders. The tracked grip owns tools while held and hands their release
-motion to Jolt, including angular velocity. The synthetic drop check
-verifies gravity, rebound, rotation and settling through the tracked tool
-adapter. Released-tool friction and bounce remain provisional preview
-tuning. The live billet retains its granular solver and support rules.
