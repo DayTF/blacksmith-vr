@@ -1266,3 +1266,13 @@ around the headset on a sideways deflection and rearms at center. The right
 stick aims floor teleport, with release selecting the last valid marker.
 Godot XR Tools provides comparable components. The existing rig remains in
 use while the add-on's Godot 4.7 compatibility fixes are in development.
+
+
+## Released tool physics (#139)
+
+Released tools and loose props use Godot's Jolt rigid bodies and room
+colliders. The tracked grip owns tools while held and hands their release
+motion to Jolt, including angular velocity. The synthetic drop check
+verifies gravity, rebound, rotation and settling through the tracked tool
+adapter. Released-tool friction and bounce remain provisional preview
+tuning. The live billet retains its granular solver and support rules.

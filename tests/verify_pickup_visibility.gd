@@ -70,7 +70,7 @@ func _run() -> void:
 	tracking.trigger = 0.0
 	fixture._update_tools(0.01, _sample(clear), {})
 	var submerged := room.to_global(Vector3(1.39, 0.80, -1.34))
-	stock.pose = Transform3D(Basis.IDENTITY, submerged)
+	stock.body.transform = Transform3D(Basis.IDENTITY, submerged)
 	var above := submerged + Vector3.UP * 0.5
 	tracking.pointing = true
 	tracking.ray = Transform3D(Basis.IDENTITY, above).looking_at(submerged, Vector3.FORWARD)
