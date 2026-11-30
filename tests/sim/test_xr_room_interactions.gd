@@ -20,6 +20,17 @@ func run() -> PackedStringArray:
 	var head := Vector3(1.0, 0.7, 2.0)
 	if not (head + Teleport.room_shift(floor, head)).is_equal_approx(Vector3(floor.x, head.y, floor.z)):
 		failures.append("Teleport must preserve height and account for tracked headset offset.")
+	var turning := Teleport.new()
+	turning.snap_angle(Vector2.ZERO)
+	var angle := turning.snap_angle(Vector2.RIGHT)
+	if not is_equal_approx(angle, -PI / 4.0) or turning.snap_angle(Vector2.RIGHT) != 0.0:
+		failures.append("A right deflection snaps once by 45 degrees.")
+	turning.snap_angle(Vector2.ZERO)
+	if not is_equal_approx(turning.snap_angle(Vector2.LEFT), PI / 4.0):
+		failures.append("A neutral stick rearms left snap turning.")
+	var pivot := Transform3D(Basis.IDENTITY, Vector3(0.4, Teleport.FLOOR, 0.9))
+	if not (Teleport.turn_about_head(pivot, head, angle) * (pivot.affine_inverse() * head)).is_equal_approx(head):
+		failures.append("Snap turning must preserve the headset's world position.")
 	_test_teleport_input(ray, floor, failures)
 	_test_tools(failures)
 	_test_fingers(failures)

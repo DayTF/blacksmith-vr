@@ -157,11 +157,13 @@ The checked-in GLB can be rebuilt with
 
 ### Interactive XR room controls
 
-- Walk physically in your tracked area. Push either thumbstick forward or hold
-  its click, aim at clear floor, and release when the green marker appears.
-- Point your index finger and hold the trigger to bring the targeted object
-  into the aiming hand. Squeeze either grip for a nearby object. Optical hand
-  tracking uses a thumb/index pinch. Release to drop or place the object.
+- Walk physically in your tracked area. Move the left thumbstick sideways for
+  a 45° snap turn. Center it before turning again.
+- Push the right thumbstick forward or hold its click, aim at clear floor,
+  and release when the green marker appears.
+- Aim either controller at an object and hold its trigger to pull the object
+  into that hand. Use grip for nearby objects. With optical hand tracking,
+  point with the index finger and pinch to pick up.
 - Pick up the live billet on the anvil and carry it through the forge opening
   to heat it. The glowing blanks already in the hearth are loose stock props.
 

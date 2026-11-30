@@ -100,6 +100,9 @@ func pickup_ray(left: bool) -> Dictionary:
 		if is_zero_approx(trigger) and controller.is_button_pressed(&"trigger_click"):
 			trigger = 1.0
 		result.trigger = trigger
+		var aim := _aim if left else _right_aim
+		result.ray = aim.global_transform if aim.get_has_tracking_data() else controller.global_transform
+		return result
 	var hand := XRServer.get_tracker(OFF_HAND if left else HAND) as XRHandTracker
 	var joints := [XRHandTracker.HAND_JOINT_INDEX_FINGER_PHALANX_PROXIMAL,
 		XRHandTracker.HAND_JOINT_INDEX_FINGER_PHALANX_INTERMEDIATE, INDEX_TIP,
@@ -122,10 +125,6 @@ func pickup_ray(left: bool) -> Dictionary:
 			var direction := (positions[2] - positions[1]).normalized()
 			var up := Vector3.FORWARD if absf(direction.dot(Vector3.UP)) > 0.98 else Vector3.UP
 			result.ray = global_transform * XRServer.get_reference_frame() * tip.looking_at(tip.origin + direction, up)
-	else:
-		var fallback := _aim if left else _right_aim
-		if fallback.get_has_tracking_data():
-			result.ray = fallback.global_transform
 	return result
 
 

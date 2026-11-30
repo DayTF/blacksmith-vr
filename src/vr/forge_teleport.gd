@@ -19,6 +19,24 @@ const STICK_RELEASE := 0.35
 
 var landing: Variant
 var active_hand := -1
+var _turn_armed := false
+
+
+func snap_angle(stick: Vector2) -> float:
+	if not stick.is_finite():
+		_turn_armed = false
+		return 0.0
+	if stick.length() <= STICK_RELEASE:
+		_turn_armed = true
+	elif _turn_armed and absf(stick.x) >= STICK_PRESS and absf(stick.x) > absf(stick.y):
+		_turn_armed = false
+		return -signf(stick.x) * PI / 4.0
+	return 0.0
+
+
+static func turn_about_head(origin: Transform3D, head: Vector3, angle: float) -> Transform3D:
+	var turn := Basis(Vector3.UP, angle)
+	return Transform3D(turn * origin.basis, head + turn * (origin.origin - head))
 
 
 func update(inputs: Array[Dictionary]) -> Variant:
