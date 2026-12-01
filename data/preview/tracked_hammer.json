@@ -16,6 +16,8 @@
   "grab_reach_m": 0.05,
   "billet_grab_reach_m": 0.10,
   "remote_billet_offset_m": 0.09,
+  "posture_offsets_m": [0.0, -0.45, -1.35],
+  "minimum_posture_head_height_m": 0.25,
   "grab_press": 0.60,
   "grab_release": 0.40,
   "pinch_closed_m": 0.018,
