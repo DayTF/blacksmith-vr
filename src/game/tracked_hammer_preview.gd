@@ -4,6 +4,7 @@ const ToolPhysics := preload("res://src/game/forge_tool_physics.gd")
 const ForgeMotion := preload("res://src/game/forge_solid_motion.gd")
 const PropInventory := preload("res://src/game/forge_prop_inventory.gd")
 const WorldTools = preload("res://src/vr/world_tool_grip.gd")
+const Posture = preload("res://src/vr/forge_posture.gd")
 const Teleport = preload("res://src/vr/forge_teleport.gd")
 const ThermalContacts := preload("res://src/game/forge_thermal_contacts.gd")
 const Room = preload("res://scenes/forge_room_study.tscn")
@@ -27,6 +28,8 @@ var _face_offset: Vector3
 var _tools := WorldTools.new()
 var _left_tools := WorldTools.new()
 var _teleport := Teleport.new()
+var _posture := Posture.new()
+var _posture_offset := 0.0
 var _landing := MeshInstance3D.new()
 var _teleport_beam: MeshInstance3D
 var _frame_report := 0.0
@@ -308,6 +311,19 @@ func _update_teleport() -> void:
 		_draw_beam(_teleport_beam, ray.origin, travel.normalized(), travel.length())
 
 
+func _update_posture() -> void:
+	var right: Dictionary = _tracking.teleport_input(false)
+	_posture.update(right.get("stick", Vector2.INF))
+	var offset: float = _settings.posture_offsets_m[_posture.stance]
+	var neutral_head_height := to_local(_tracking.head_position()).y - _posture_offset - Teleport.FLOOR
+	offset = maxf(offset, minf(0.0, _settings.minimum_posture_head_height_m - neutral_head_height))
+	if not is_equal_approx(offset, _posture_offset):
+		_tracking.position.y += offset - _posture_offset
+		_posture_offset = offset
+		_sweep.reset_tracking()
+		_locomotion_changed_pose = true
+
+
 func _setup_failed(message: String) -> void:
 	push_error(message)
 	if DisplayServer.get_name() == "headless":
@@ -320,6 +336,7 @@ func _process(delta: float) -> void:
 		return
 	_tracking.update_hands()
 	_update_teleport()
+	_update_posture()
 	var tool_hand: Dictionary = _tracking.tool_hand(_settings.pinch_closed_m, _settings.pinch_open_m)
 	var left: Dictionary = _tracking.off_hand(_settings.pinch_closed_m, _settings.pinch_open_m)
 	_update_tools(delta, tool_hand, left)
@@ -338,7 +355,7 @@ func _process(delta: float) -> void:
 	var started := Time.get_ticks_usec()
 	if not _grab.held:
 		var placing := _placing_billet
-		if not _step_released_billet() or (not placing and not session.purification.apply(session.billet)):
+		if not _step_released_billet(delta) or (not placing and not session.purification.apply(session.billet)):
 			session.errors.append_array(session.billet.errors)
 			session.errors.append_array(session.purification.errors)
 			_fail()
@@ -351,7 +368,7 @@ func _process(delta: float) -> void:
 	if strike_landed:
 		_strike_audio.play_strike(session.billet, _sweep.last_contact)
 	var severed := _refresh(false)
-	_status.text = "%s\n%d hits · %d severed links · %.2f ms sim · %d host FPS\n%s\nPush the left stick forward, aim at the floor and release to teleport" % [
+	_status.text = "%s\n%d hits · %d severed links · %.2f ms sim · %d host FPS\n%s\nPush the left stick forward, aim at the floor and release to teleport\nRight stick up/down changes posture" % [
 		"Grip a nearby tool" if _tools.held < 0 and _left_tools.held < 0 else "Tool held",
 		session.strikes, severed, session.step_ms, Engine.get_frames_per_second(),
 		"Billet held · bring it into the fire to heat" if _grab.held else "Grip near the billet to pick it up"]
@@ -370,7 +387,7 @@ func _release_billet() -> void:
 	_placing_billet = true
 
 
-func _step_released_billet() -> bool:
+func _step_released_billet(elapsed: float) -> bool:
 	# The preview kernel has one flat support plane. Use the highest support
 	# under the billet's footprint so a piece spanning an edge stays supported.
 	var support: float = Teleport.FLOOR
@@ -380,22 +397,21 @@ func _step_released_billet() -> bool:
 		support = maxf(support, _support_height(point.position))
 		lowest = minf(lowest, point.position.y)
 	session.billet.tuning.anvil_height_m = support
-	var dt: float = session.config.step_s
 	if _placing_billet:
 		# A grip is a rigid placement. Stop its common falling motion at
 		# touchdown before the planar clamp can turn that motion into strain.
 		var gravity: float = session.billet.tuning.gravity_m_s2[1]
 		var speed: float = nodes[0].velocity.y
-		var travel := speed * dt + 0.5 * gravity * dt * dt
+		var travel := speed * elapsed + 0.5 * gravity * elapsed * elapsed
 		var touchdown := lowest + travel <= support
 		if touchdown:
 			travel = support - lowest
 		for point: Dictionary in nodes:
 			point.position.y += travel
-			point.velocity.y = 0.0 if touchdown else speed + gravity * dt
+			point.velocity.y = 0.0 if touchdown else speed + gravity * elapsed
 		_placing_billet = not touchdown
 		return true
-	return session.billet.step(dt)
+	return session.billet.step(session.config.step_s)
 
 
 func _physics_process(delta: float) -> void:
@@ -443,11 +459,11 @@ func _run_bath_smoke(capture_path := "") -> void:
 	var held_temperature: float = session.summary().temperature_mean
 	var held_height: float = nodes[0].position.y
 	_release_billet()
-	if not _step_released_billet() or session.billet.nodes[0].position.y >= held_height:
+	if not _step_released_billet(session.config.step_s) or session.billet.nodes[0].position.y >= held_height:
 		_setup_failed("Released billet did not begin falling under gravity.")
 		return
 	for frame in 35:
-		if not _step_released_billet() or not _step_thermal(session.config.step_s):
+		if not _step_released_billet(session.config.step_s) or not _step_thermal(session.config.step_s):
 			_setup_failed("Tracked bath fixture could not settle: " + str(session.billet.errors) + str(session.errors))
 			return
 	var floor := _room.position.y + bath.position.y
