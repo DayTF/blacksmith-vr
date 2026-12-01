@@ -444,8 +444,8 @@ func _support_height(point: Vector3) -> float:
 
 
 func _release_billet() -> void:
-	_grab.release()
-	_placing_billet = true
+	# Falling as one rigid piece is valid only when the grip held all matter.
+	_placing_billet = _grab.release()
 
 
 func _step_released_billet(elapsed: float) -> bool:

@@ -46,7 +46,8 @@ func run() -> PackedStringArray:
 				failures.append("Placement must preserve local material state.")
 				break
 		var last_position: Vector3 = nodes[0].position
-		grab.release()
+		if grab.release():
+			failures.append("Releasing one component must not report a whole-billet grip.")
 		if grab.held or grab.move(initial) or nodes[0].position != last_position:
 			failures.append("Release or tracking loss must stop following the grip without a teleport.")
 		if not billet.step(1.0 / 90.0):

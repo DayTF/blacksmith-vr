@@ -73,10 +73,13 @@ func move(grip: Transform3D, support := Callable()) -> bool:
 	return true
 
 
-func release() -> void:
+## Return whether the released component covered every billet node.
+func release() -> bool:
+	var whole_billet: bool = held and _points.size() == _billet.nodes.size()
 	_billet = null
 	_points.clear()
 	_directions.clear()
+	return whole_billet
 
 
 func _valid_grip(grip: Transform3D) -> bool:
