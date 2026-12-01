@@ -33,6 +33,7 @@ func run() -> PackedStringArray:
 	if not (Teleport.turn_about_head(pivot, head, angle) * (pivot.affine_inverse() * head)).is_equal_approx(head):
 		failures.append("Snap turning must preserve the headset's world position.")
 	_test_teleport_input(ray, floor, failures)
+	_test_position_correction(failures)
 	_test_posture(failures)
 	_test_tools(failures)
 	_test_fingers(failures)
@@ -63,6 +64,26 @@ func _test_teleport_input(ray: Transform3D, floor: Vector3, failures: PackedStri
 	left.click = false
 	if control.update([{}, left]) != null:
 		failures.append("An obstructed aim must clear the landing before release.")
+
+
+func _test_position_correction(failures: PackedStringArray) -> void:
+	var head := Vector3(0, 0.6, 1.2)
+	var move := Teleport.correction(head, Vector3.RIGHT, Vector2i(0, 1), 0.15)
+	if not move.is_equal_approx(Vector3.FORWARD * 0.15):
+		failures.append("Forward correction must use the headset heading.")
+	if not Teleport.correction(Vector3(1.70, 0.6, 1.2), Vector3.RIGHT, Vector2i.RIGHT, 0.15).is_zero_approx():
+		failures.append("Correction must stop at the room boundary.")
+	if not Teleport.correction(Vector3(0.1, 0.6, 0.60), Vector3.RIGHT, Vector2i(0, 1), 0.15).is_zero_approx():
+		failures.append("Correction must preserve clearance around the anvil.")
+	var map := load("res://openxr_action_map.tres") as OpenXRActionMap
+	var profile := map.find_interaction_profile("/interaction_profiles/valve/frame_controller_valve")
+	for direction in ["up", "down", "left", "right"]:
+		var found := false
+		for binding in profile.bindings:
+			if binding.action.resource_name == "nudge_" + direction:
+				found = binding.binding_path == "/user/hand/left/input/dpad_%s/click" % direction
+		if not found:
+			failures.append("Missing Steam Frame correction binding for " + direction)
 
 
 func _test_posture(failures: PackedStringArray) -> void:

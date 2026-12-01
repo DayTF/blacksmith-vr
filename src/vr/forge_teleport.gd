@@ -87,5 +87,22 @@ static func target(ray: Transform3D) -> Variant:
 	return hit
 
 
+static func correction(head: Vector3, head_right: Vector3, direction: Vector2i, distance: float) -> Vector3:
+	if absi(direction.x) + absi(direction.y) != 1:
+		return Vector3.ZERO
+	var right := Vector3(head_right.x, 0.0, head_right.z).normalized()
+	var forward := Vector3.UP.cross(right)
+	var shift := distance * (right * direction.x + forward * direction.y)
+	var start := Vector3(head.x, FLOOR, head.z)
+	var end := start + shift
+	if not FLOOR_BOUNDS.has_point(Vector2(end.x, end.z)):
+		return Vector3.ZERO
+	for station: AABB in STATIONS:
+		var padded := station.grow(CLEARANCE)
+		if padded.has_point(end) or (not padded.has_point(start) and padded.intersects_segment(start, end) != null):
+			return Vector3.ZERO
+	return shift
+
+
 static func room_shift(destination: Vector3, head: Vector3) -> Vector3:
 	return Vector3(destination.x - head.x, 0.0, destination.z - head.z)

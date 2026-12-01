@@ -80,6 +80,18 @@ func teleport_input(left: bool) -> Dictionary:
 		"click": controller.is_button_pressed(&"primary_click")}
 
 
+func correction_input() -> Vector2i:
+	if not _off_controller.get_has_tracking_data():
+		return Vector2i.ZERO
+	return Vector2i(
+		int(_off_controller.is_button_pressed(&"nudge_right")) - int(_off_controller.is_button_pressed(&"nudge_left")),
+		int(_off_controller.is_button_pressed(&"nudge_up")) - int(_off_controller.is_button_pressed(&"nudge_down")))
+
+
+func head_right() -> Vector3:
+	return _camera.global_basis.x
+
+
 func head_position() -> Vector3:
 	return _camera.global_position
 

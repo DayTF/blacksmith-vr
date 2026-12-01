@@ -30,6 +30,7 @@ var _left_tools := WorldTools.new()
 var _teleport := Teleport.new()
 var _posture := Posture.new()
 var _posture_offset := 0.0
+var _correction_ready := false
 var _landing := MeshInstance3D.new()
 var _teleport_beam: MeshInstance3D
 var _frame_report := 0.0
@@ -324,6 +325,25 @@ func _update_posture() -> void:
 		_locomotion_changed_pose = true
 
 
+func _update_correction() -> void:
+	var direction: Vector2i = _tracking.correction_input()
+	if direction == Vector2i.ZERO:
+		_correction_ready = true
+		return
+	if not _correction_ready:
+		return
+	_correction_ready = false
+	if _teleport.active_hand >= 0 or _locomotion_changed_pose:
+		return
+	var right := global_basis.inverse() * Vector3(_tracking.head_right())
+	var shift := Teleport.correction(to_local(_tracking.head_position()), right, direction,
+		_settings.position_correction_m)
+	if not shift.is_zero_approx():
+		_tracking.position += shift
+		_sweep.reset_tracking()
+		_locomotion_changed_pose = true
+
+
 func _setup_failed(message: String) -> void:
 	push_error(message)
 	if DisplayServer.get_name() == "headless":
@@ -337,6 +357,7 @@ func _process(delta: float) -> void:
 	_tracking.update_hands()
 	_update_teleport()
 	_update_posture()
+	_update_correction()
 	var tool_hand: Dictionary = _tracking.tool_hand(_settings.pinch_closed_m, _settings.pinch_open_m)
 	var left: Dictionary = _tracking.off_hand(_settings.pinch_closed_m, _settings.pinch_open_m)
 	_update_tools(delta, tool_hand, left)
@@ -368,7 +389,7 @@ func _process(delta: float) -> void:
 	if strike_landed:
 		_strike_audio.play_strike(session.billet, _sweep.last_contact)
 	var severed := _refresh(false)
-	_status.text = "%s\n%d hits · %d severed links · %.2f ms sim · %d host FPS\n%s\nPush the left stick forward, aim at the floor and release to teleport\nRight stick up/down changes posture" % [
+	_status.text = "%s\n%d hits · %d severed links · %.2f ms sim · %d host FPS\n%s\nPush the left stick forward, aim at the floor and release to teleport\nRight stick up/down changes posture · left D-pad adjusts position" % [
 		"Grip a nearby tool" if _tools.held < 0 and _left_tools.held < 0 else "Tool held",
 		session.strikes, severed, session.step_ms, Engine.get_frames_per_second(),
 		"Billet held · bring it into the fire to heat" if _grab.held else "Grip near the billet to pick it up"]
