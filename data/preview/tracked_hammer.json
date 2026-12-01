@@ -15,7 +15,6 @@
   "release_bounce": 0.23,
   "grab_reach_m": 0.05,
   "billet_grab_reach_m": 0.10,
-  "remote_billet_offset_m": 0.09,
   "grab_press": 0.60,
   "grab_release": 0.40,
   "pinch_closed_m": 0.018,
