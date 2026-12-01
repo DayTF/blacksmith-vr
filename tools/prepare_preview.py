@@ -23,6 +23,8 @@ def prepare(root, target, libraries=(), *, xr=False, validation=False):
     config = (root / "project.godot.in").read_text(encoding="utf-8")
     mode = "VR" if xr else "Desktop"
     config = config.replace('config/name="Blacksmith VR"', f'config/name="Blacksmith {mode}"')
+    if xr or validation:
+        shutil.copy2(root / "openxr_action_map.tres", target)
     if xr:
         config = config.replace("res://scenes/billet_preview.tscn", "res://scenes/tracked_hammer_preview.tscn")
         config += ("\n[xr]\n\nopenxr/enabled=true\n"
