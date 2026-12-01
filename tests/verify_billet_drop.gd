@@ -21,9 +21,20 @@ func _verify() -> void:
 					or not preview._grab.move(grip, preview._support_height):
 				_fail("Could not lift the billet above the anvil.")
 				return
+			var start: float = billet.nodes[0].position.y
 			preview._release_billet()
+			var frame_rate := 30 if is_zero_approx(angle) else 120
+			for frame in frame_rate / 10:
+				if not preview._step_released_billet(1.0 / frame_rate):
+					_fail("Billet mechanics failed during free fall.")
+					return
+			var distance: float = start - billet.nodes[0].position.y
+			var expected: float = -0.5 * billet.tuning.gravity_m_s2[1] * 0.1 * 0.1
+			if absf(distance - expected) > 0.0001:
+				_fail("Billet fall speed changed with render frame rate.")
+				return
 			for step in 55:
-				if not preview._step_released_billet():
+				if not preview._step_released_billet(preview.session.config.step_s):
 					_fail("Billet mechanics failed after release: " + str(billet.errors))
 					return
 			var lowest := INF
