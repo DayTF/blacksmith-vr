@@ -393,7 +393,7 @@ func _process(delta: float) -> void:
 	var started := Time.get_ticks_usec()
 	if not _grab.held:
 		var placing := _placing_billet
-		if not _step_released_billet() or (not placing and not session.purification.apply(session.billet)):
+		if not _step_released_billet(delta) or (not placing and not session.purification.apply(session.billet)):
 			session.errors.append_array(session.billet.errors)
 			session.errors.append_array(session.purification.errors)
 			_fail()
@@ -425,7 +425,7 @@ func _release_billet() -> void:
 	_placing_billet = true
 
 
-func _step_released_billet() -> bool:
+func _step_released_billet(elapsed: float) -> bool:
 	# The preview kernel has one flat support plane. Use the highest support
 	# under the billet's footprint so a piece spanning an edge stays supported.
 	var support: float = Teleport.FLOOR
@@ -435,22 +435,21 @@ func _step_released_billet() -> bool:
 		support = maxf(support, _support_height(point.position))
 		lowest = minf(lowest, point.position.y)
 	session.billet.tuning.anvil_height_m = support
-	var dt: float = session.config.step_s
 	if _placing_billet:
 		# A grip is a rigid placement. Stop its common falling motion at
 		# touchdown before the planar clamp can turn that motion into strain.
 		var gravity: float = session.billet.tuning.gravity_m_s2[1]
 		var speed: float = nodes[0].velocity.y
-		var travel := speed * dt + 0.5 * gravity * dt * dt
+		var travel := speed * elapsed + 0.5 * gravity * elapsed * elapsed
 		var touchdown := lowest + travel <= support
 		if touchdown:
 			travel = support - lowest
 		for point: Dictionary in nodes:
 			point.position.y += travel
-			point.velocity.y = 0.0 if touchdown else speed + gravity * dt
+			point.velocity.y = 0.0 if touchdown else speed + gravity * elapsed
 		_placing_billet = not touchdown
 		return true
-	return session.billet.step(dt)
+	return session.billet.step(session.config.step_s)
 
 
 func _physics_process(delta: float) -> void:
@@ -498,11 +497,11 @@ func _run_bath_smoke(capture_path := "") -> void:
 	var held_temperature: float = session.summary().temperature_mean
 	var held_height: float = nodes[0].position.y
 	_release_billet()
-	if not _step_released_billet() or session.billet.nodes[0].position.y >= held_height:
+	if not _step_released_billet(session.config.step_s) or session.billet.nodes[0].position.y >= held_height:
 		_setup_failed("Released billet did not begin falling under gravity.")
 		return
 	for frame in 35:
-		if not _step_released_billet() or not _step_thermal(session.config.step_s):
+		if not _step_released_billet(session.config.step_s) or not _step_thermal(session.config.step_s):
 			_setup_failed("Tracked bath fixture could not settle: " + str(session.billet.errors) + str(session.errors))
 			return
 	var floor := _room.position.y + bath.position.y
