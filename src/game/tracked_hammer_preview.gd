@@ -1,5 +1,6 @@
 extends "res://src/game/billet_preview.gd"
 
+const PlaygroundMenu := preload("res://src/game/forge_playground_menu.gd")
 const ToolPhysics := preload("res://src/game/forge_tool_physics.gd")
 const ForgeMotion := preload("res://src/game/forge_solid_motion.gd")
 const PropInventory := preload("res://src/game/forge_prop_inventory.gd")
@@ -15,6 +16,8 @@ const HammerMesh := preload("res://src/game/forging_hammer_mesh.gd")
 const HammerTracking = preload("res://src/vr/hammer_tracking.gd")
 
 var _room: Node3D
+var _playground_menu := PlaygroundMenu.new()
+var _height_adjustment_m := 0.0
 var _thermal_contacts: RefCounted
 var _boundaries := {}
 var _tracking: XROrigin3D
@@ -68,6 +71,10 @@ func _ready() -> void:
 	session.config.emission_scale = _settings.render_emission_scale
 	_show_wire = "--show-billet-lattice" in OS.get_cmdline_user_args()
 	_build_room()
+	_playground_menu.position = Vector3(1.90, 1.34, 1.94)
+	_playground_menu.rotation.y = -PI * 0.5
+	_room.add_child(_playground_menu)
+	_playground_menu.activated.connect(_apply_playground_action)
 	_thermal_contacts = ThermalContacts.new(JSON.parse_string(FileAccess.get_file_as_string("res://data/sim/surface.json")))
 	for boundary: Dictionary in session.environments.environments:
 		_boundaries[boundary.id] = boundary
@@ -360,6 +367,10 @@ func _process(delta: float) -> void:
 	_update_correction()
 	var tool_hand: Dictionary = _tracking.tool_hand(_settings.pinch_closed_m, _settings.pinch_open_m)
 	var left: Dictionary = _tracking.off_hand(_settings.pinch_closed_m, _settings.pinch_open_m)
+	if _tools.held < 0 and _playground_menu.interact(0, tool_hand, _settings.grab_press, _settings.grab_release):
+		tool_hand = {}
+	if _left_tools.held < 0 and _playground_menu.interact(1, left, _settings.grab_press, _settings.grab_release):
+		left = {}
 	_update_tools(delta, tool_hand, left)
 	var strike_landed := false
 	var hammer := _held_hammer()
@@ -388,6 +399,7 @@ func _process(delta: float) -> void:
 	session.step_ms = float(Time.get_ticks_usec() - started) / 1000.0
 	if strike_landed:
 		_strike_audio.play_strike(session.billet, _sweep.last_contact)
+	_playground_menu.update_readout(_billet_mean_temperature(), _height_adjustment_m)
 	var severed := _refresh(false)
 	_status.text = "%s\n%d hits · %d severed links · %.2f ms sim · %d host FPS\n%s\nPush the left stick forward, aim at the floor and release to teleport\nRight stick up/down changes posture · left D-pad adjusts position" % [
 		"Grip a nearby tool" if _tools.held < 0 and _left_tools.held < 0 else "Tool held",
@@ -397,6 +409,34 @@ func _process(delta: float) -> void:
 	if _frame_report >= 5.0:
 		_frame_report = 0.0
 		print("Tracked preview: ", _status.text.replace("\n", "  "))
+
+
+func _billet_mean_temperature() -> float:
+	var sum := 0.0
+	for point: Dictionary in session.billet.nodes:
+		sum += point.temperature
+	return sum / session.billet.nodes.size()
+
+
+func _apply_playground_action(action: StringName) -> void:
+	match action:
+		&"reset":
+			get_tree().reload_current_scene.call_deferred()
+		&"cool", &"heat":
+			var change := 100.0 if action == &"heat" else -100.0
+			var target := clampf(_billet_mean_temperature() + change, session.config.temperature_presets_c[1],
+				_boundaries.forge.maximum_temperature_c)
+			for point: Dictionary in session.billet.nodes:
+				point.temperature = target
+		&"lower", &"raise":
+			if _tracking == null:
+				return
+			var change := 0.05 if action == &"raise" else -0.05
+			var next := clampf(_height_adjustment_m + change, -0.35, 0.35)
+			_tracking.position.y += next - _height_adjustment_m
+			_height_adjustment_m = next
+			_sweep.reset_tracking()
+			_locomotion_changed_pose = true
 
 
 func _support_height(point: Vector3) -> float:
