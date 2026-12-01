@@ -5,6 +5,7 @@ const ToolPhysics := preload("res://src/game/forge_tool_physics.gd")
 const ForgeMotion := preload("res://src/game/forge_solid_motion.gd")
 const PropInventory := preload("res://src/game/forge_prop_inventory.gd")
 const WorldTools = preload("res://src/vr/world_tool_grip.gd")
+const Posture = preload("res://src/vr/forge_posture.gd")
 const Teleport = preload("res://src/vr/forge_teleport.gd")
 const ThermalContacts := preload("res://src/game/forge_thermal_contacts.gd")
 const Room = preload("res://scenes/forge_room_study.tscn")
@@ -32,6 +33,8 @@ var _point_rays: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTIT
 var _point_targets := PackedInt32Array([-1, -1])
 var _point_age := PackedFloat64Array([INF, INF])
 var _teleport := Teleport.new()
+var _posture := Posture.new()
+var _posture_offset := 0.0
 var _landing := MeshInstance3D.new()
 var _teleport_beam: MeshInstance3D
 var _frame_report := 0.0
@@ -360,6 +363,19 @@ func _update_teleport() -> void:
 		_draw_beam(_teleport_beam, ray.origin, travel.normalized(), travel.length())
 
 
+func _update_posture() -> void:
+	var right: Dictionary = _tracking.teleport_input(false)
+	_posture.update(right.get("stick", Vector2.INF))
+	var offset: float = _settings.posture_offsets_m[_posture.stance]
+	var neutral_head_height := to_local(_tracking.head_position()).y - _posture_offset - Teleport.FLOOR
+	offset = maxf(offset, minf(0.0, _settings.minimum_posture_head_height_m - neutral_head_height))
+	if not is_equal_approx(offset, _posture_offset):
+		_tracking.position.y += offset - _posture_offset
+		_posture_offset = offset
+		_sweep.reset_tracking()
+		_locomotion_changed_pose = true
+
+
 func _setup_failed(message: String) -> void:
 	push_error(message)
 	if DisplayServer.get_name() == "headless":
@@ -372,6 +388,7 @@ func _process(delta: float) -> void:
 		return
 	_tracking.update_hands()
 	_update_teleport()
+	_update_posture()
 	var tool_hand: Dictionary = _tracking.tool_hand(_settings.pinch_closed_m, _settings.pinch_open_m)
 	var left: Dictionary = _tracking.off_hand(_settings.pinch_closed_m, _settings.pinch_open_m)
 	_update_tools(delta, tool_hand, left)
@@ -400,7 +417,7 @@ func _process(delta: float) -> void:
 	if strike_landed:
 		_strike_audio.play_strike(session.billet, _sweep.last_contact)
 	var severed := _refresh(false)
-	_status.text = "%s\n%d hits · %d severed links · %.2f ms sim · %d host FPS\n%s\nPush the left stick forward, aim at the floor and release to teleport" % [
+	_status.text = "%s\n%d hits · %d severed links · %.2f ms sim · %d host FPS\n%s\nPush the left stick forward, aim at the floor and release to teleport\nRight stick up/down changes posture" % [
 		"Point and trigger, or grip a nearby tool" if _tools.held < 0 and _left_tools.held < 0 else "Tool held",
 		session.strikes, severed, session.step_ms, Engine.get_frames_per_second(),
 		"Billet held · bring it into the fire to heat" if _grab.held else "Grip the billet or point and trigger to pick it up"]

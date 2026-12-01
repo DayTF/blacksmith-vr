@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Posture = preload("res://src/vr/forge_posture.gd")
 const Teleport = preload("res://src/vr/forge_teleport.gd")
 const Tools = preload("res://src/vr/world_tool_grip.gd")
 const Fingers = preload("res://src/vr/tracked_hand_display.gd")
@@ -32,6 +33,7 @@ func run() -> PackedStringArray:
 	if not (Teleport.turn_about_head(pivot, head, angle) * (pivot.affine_inverse() * head)).is_equal_approx(head):
 		failures.append("Snap turning must preserve the headset's world position.")
 	_test_teleport_input(ray, floor, failures)
+	_test_posture(failures)
 	_test_tools(failures)
 	_test_fingers(failures)
 	return failures
@@ -61,6 +63,33 @@ func _test_teleport_input(ray: Transform3D, floor: Vector3, failures: PackedStri
 	left.click = false
 	if control.update([{}, left]) != null:
 		failures.append("An obstructed aim must clear the landing before release.")
+
+
+func _test_posture(failures: PackedStringArray) -> void:
+	var posture := Posture.new()
+	var lower := Vector2(0, -1)
+	var raise := Vector2(0, 1)
+	posture.update(lower)
+	if posture.stance != Posture.Stance.STANDING:
+		failures.append("Tracking must acquire a neutral stick before selecting a stance.")
+	posture.update(Vector2.ZERO)
+	posture.update(lower)
+	posture.update(lower)
+	if posture.stance != Posture.Stance.CROUCHING:
+		failures.append("Holding the right stick down must lower posture by one step.")
+	posture.update(Vector2.ZERO)
+	posture.update(lower)
+	if posture.stance != Posture.Stance.LYING:
+		failures.append("A second right-stick down gesture must reach the lowest stance.")
+	posture.update(Vector2.ZERO)
+	posture.update(Vector2.RIGHT)
+	if posture.stance != Posture.Stance.LYING:
+		failures.append("Horizontal snap turn input must preserve posture.")
+	posture.update(raise)
+	posture.update(Vector2.ZERO)
+	posture.update(raise)
+	if posture.stance != Posture.Stance.STANDING:
+		failures.append("Two upward gestures must return the player to standing.")
 
 
 func _test_tools(failures: PackedStringArray) -> void:
