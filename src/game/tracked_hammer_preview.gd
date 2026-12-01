@@ -336,15 +336,13 @@ func _update_teleport() -> void:
 	_locomotion_changed_pose = false
 	var stage_from_world := global_transform.affine_inverse()
 	var right: Dictionary = _tracking.teleport_input(false)
-	var left: Dictionary = _tracking.teleport_input(true)
-	var turn := _teleport.snap_angle(left.get("stick", Vector2.INF))
-	if not is_zero_approx(turn) and _teleport.active_hand < 0 and not left.is_empty():
+	var turn := _teleport.snap_angle(right.get("stick", Vector2.INF))
+	if not is_zero_approx(turn) and _teleport.active_hand < 0:
 		_tracking.global_transform = Teleport.turn_about_head(
 			_tracking.global_transform, _tracking.head_position(), turn)
 		_sweep.reset_tracking()
 		_locomotion_changed_pose = true
-		right = _tracking.teleport_input(false)
-	var inputs: Array[Dictionary] = [right]
+	var inputs: Array[Dictionary] = [{}, _tracking.teleport_input(true)]
 	for sample in inputs:
 		if not sample.is_empty():
 			sample.pose = stage_from_world * sample.pose
@@ -402,7 +400,7 @@ func _process(delta: float) -> void:
 	if strike_landed:
 		_strike_audio.play_strike(session.billet, _sweep.last_contact)
 	var severed := _refresh(false)
-	_status.text = "%s\n%d hits · %d severed links · %.2f ms sim · %d host FPS\n%s\nPush either stick forward, aim at the floor and release to teleport" % [
+	_status.text = "%s\n%d hits · %d severed links · %.2f ms sim · %d host FPS\n%s\nPush the left stick forward, aim at the floor and release to teleport" % [
 		"Point and trigger, or grip a nearby tool" if _tools.held < 0 and _left_tools.held < 0 else "Tool held",
 		session.strikes, severed, session.step_ms, Engine.get_frames_per_second(),
 		"Billet held · bring it into the fire to heat" if _grab.held else "Grip the billet or point and trigger to pick it up"]
