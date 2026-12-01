@@ -1,6 +1,5 @@
 extends "res://src/game/billet_preview.gd"
 
-const IndexRay := preload("res://src/vr/index_pickup_ray.gd")
 const PlaygroundMenu := preload("res://src/game/forge_playground_menu.gd")
 const ToolPhysics := preload("res://src/game/forge_tool_physics.gd")
 const ForgeMotion := preload("res://src/game/forge_solid_motion.gd")
@@ -31,11 +30,6 @@ var _settings: Dictionary
 var _face_offset: Vector3
 var _tools := WorldTools.new()
 var _left_tools := WorldTools.new()
-var _pickup_beams: Array[MeshInstance3D] = []
-var _pickup_blockers: Array[Dictionary] = []
-var _point_rays: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY]
-var _point_targets := PackedInt32Array([-1, -1])
-var _point_age := PackedFloat64Array([INF, INF])
 var _teleport := Teleport.new()
 var _posture := Posture.new()
 var _posture_offset := 0.0
@@ -170,13 +164,6 @@ func _build_tools() -> void:
 	]
 
 	_tools.tools.append_array(PropInventory.register(_room, self))
-	# Prop registration reparents the loose meshes, leaving only the fixed
-	# fixtures in the imported room. The tank surface is liquid, not a barrier.
-	var stage_from_world := global_transform.affine_inverse()
-	for mesh in _room.get_node("Room").find_children("*", "MeshInstance3D", true, false):
-		if mesh.name != &"Tank liquid surface":
-			_pickup_blockers.append({"pose": stage_from_world * mesh.global_transform,
-				"aim_bounds": mesh.get_aabb()})
 	ToolPhysics.build_room(self, _room, Teleport.FLOOR)
 	for tool: Dictionary in _tools.tools:
 		var mass: float = session.config.hammer_mass_kg if tool.kind == "hammer" else _settings.release_prop_mass_kg
@@ -188,8 +175,6 @@ func _build_tools() -> void:
 	_left_tools.tools = _tools.tools
 	_tools.pose_filter = _constrain_tool
 	_left_tools.pose_filter = _constrain_tool
-	for hand in 2:
-		_pickup_beams.append(_create_beam(Color(1.0, 0.22, 0.12)))
 	_teleport_beam = _create_beam(Color(0.28, 0.92, 0.74))
 
 
@@ -246,8 +231,8 @@ func _update_tools(delta: float, right: Dictionary, left: Dictionary) -> void:
 		ToolPhysics.read_pose(tool)
 		previous_poses.append(tool.pose)
 	_update_billet_pickup_bounds()
-	_update_tool_hand(0, _tools, _left_tools.held, right, delta)
-	_update_tool_hand(1, _left_tools, _tools.held, left, delta)
+	_update_tool_hand(_tools, _left_tools.held, right)
+	_update_tool_hand(_left_tools, _tools.held, left)
 	if _grab.held and _tools.held != _billet_tool and _left_tools.held != _billet_tool:
 		_release_billet()
 	for index in _billet_tool:
@@ -267,32 +252,20 @@ func _update_billet_pickup_bounds() -> void:
 	proxy.aim_bounds = AABB(-bounds.size * 0.5, bounds.size).grow(0.012)
 
 
-func _constrain_tool(tool: Dictionary, desired: Transform3D, remote := false,
+func _constrain_tool(tool: Dictionary, desired: Transform3D, _remote := false,
 		acquiring := false) -> Variant:
 	if tool.kind == "billet":
-		var grip := desired
-		if remote or tool.get("remote_grip", false):
-			grip.origin -= grip.basis.z * _settings.remote_billet_offset_m
 		if acquiring:
-			if remote and not ForgeMotion.fits(tool.aim_bounds,
-					_room.transform.affine_inverse() * grip):
-				return null
 			_grab.release()
-			tool.remote_grip = remote
-			var anchor := grip
-			if remote:
-				anchor.origin = tool.pose.origin
-			var reach: float = tool.aim_bounds.size.length() if remote else _settings.billet_grab_reach_m + 0.024
-			if not _grab.acquire(session.billet, anchor, reach, _support_height):
+			if not _grab.acquire(session.billet, desired, _settings.billet_grab_reach_m + 0.024,
+					_support_height):
 				return null
-		if not _grab.move(grip, _support_height):
+		if not _grab.move(desired, _support_height):
 			_grab.release()
 			return null
 		return desired
 	var bounds := _tool_bounds(tool)
 	var room_from_stage := _room.transform.affine_inverse()
-	if remote:
-		return desired if ForgeMotion.fits(bounds, room_from_stage * desired) else null
 	return _room.transform * ForgeMotion.constrain(bounds, room_from_stage * tool.pose,
 		room_from_stage * desired)
 
@@ -301,40 +274,14 @@ func _tool_bounds(tool: Dictionary) -> AABB:
 	return tool.get("collision_bounds", tool.get("aim_bounds"))
 
 
-func _update_tool_hand(hand: int, grip: RefCounted, unavailable: int, sample: Dictionary, delta: float) -> void:
-	var beam := _pickup_beams[hand]
-	beam.hide()
-	_point_age[hand] += delta
-	if _teleport.active_hand == hand:
-		_point_targets[hand] = -1
-	if sample.is_empty():
-		_point_targets[hand] = -1
-	else:
-		var stage_from_world := global_transform.affine_inverse()
-		sample.pose = stage_from_world * sample.pose
-		var aim: Dictionary = _tracking.pickup_ray(hand == 1)
-		sample.trigger = aim.get("trigger", sample.pressure if sample.source == "hand" else 0.0)
-		if grip.held < 0 and _teleport.active_hand != hand:
-			if aim.has("ray"):
-				var ray: Transform3D = stage_from_world * aim.ray
-				var hit := IndexRay.nearest(ray, _tools.tools, 5.0, unavailable, _pickup_blockers)
-				_point_rays[hand] = ray
-				_point_targets[hand] = hit.target
-				_point_age[hand] = 0.0
-				_draw_beam(beam, ray.origin, -ray.basis.z.normalized(), hit.distance)
-				sample.remote_target = hit.target
-			elif sample.trigger >= _settings.grab_press 					and _point_age[hand] <= 0.12 and _point_targets[hand] >= 0:
-				# Pressing a trigger or pinching can curl the index finger. Recheck the last ray
-				# against the current objects without switching the aimed target.
-				var hit := IndexRay.nearest(_point_rays[hand], _tools.tools, 5.0,
-					unavailable, _pickup_blockers)
-				if hit.target == _point_targets[hand]:
-					sample.remote_target = hit.target
-	if grip.update(sample, _settings.grab_reach_m, _settings.grab_press, _settings.grab_release, unavailable):
+func _update_tool_hand(grip: RefCounted, unavailable: int, sample: Dictionary) -> void:
+	var local_sample := {}
+	if not sample.is_empty():
+		local_sample = {"pose": global_transform.affine_inverse() * sample.pose,
+			"source": sample.source, "pressure": sample.pressure}
+	if grip.update(local_sample, _settings.grab_reach_m, _settings.grab_press,
+			_settings.grab_release, unavailable):
 		_sweep.reset_tracking()
-		_point_targets[hand] = -1
-		if grip.held >= 0:
-			beam.hide()
 
 
 func _held_hammer() -> int:
@@ -434,9 +381,9 @@ func _process(delta: float) -> void:
 	_playground_menu.update_readout(_billet_mean_temperature(), _height_adjustment_m)
 	var severed := _refresh(false)
 	_status.text = "%s\n%d hits · %d severed links · %.2f ms sim · %d host FPS\n%s\nPush the left stick forward, aim at the floor and release to teleport\nRight stick up/down changes posture" % [
-		"Point and trigger, or grip a nearby tool" if _tools.held < 0 and _left_tools.held < 0 else "Tool held",
+		"Grip a nearby tool" if _tools.held < 0 and _left_tools.held < 0 else "Tool held",
 		session.strikes, severed, session.step_ms, Engine.get_frames_per_second(),
-		"Billet held · bring it into the fire to heat" if _grab.held else "Grip the billet or point and trigger to pick it up"]
+		"Billet held · bring it into the fire to heat" if _grab.held else "Grip near the billet to pick it up"]
 	_frame_report += delta
 	if _frame_report >= 5.0:
 		_frame_report = 0.0
