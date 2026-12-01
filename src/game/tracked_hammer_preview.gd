@@ -73,7 +73,7 @@ func _ready() -> void:
 	session.config.emission_scale = _settings.render_emission_scale
 	_show_wire = "--show-billet-lattice" in OS.get_cmdline_user_args()
 	_build_room()
-	_playground_menu.position = Vector3(1.90, 1.34, 1.30)
+	_playground_menu.position = Vector3(1.90, 1.34, 1.94)
 	_playground_menu.rotation.y = -PI * 0.5
 	_room.add_child(_playground_menu)
 	_playground_menu.activated.connect(_apply_playground_action)
