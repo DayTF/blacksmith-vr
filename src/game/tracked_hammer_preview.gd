@@ -21,6 +21,7 @@ var _tracking: XROrigin3D
 var _sweep := TrackedHammer.new()
 var _grab := BilletGrab.new()
 var _billet_tool := -1
+var _placing_billet := false
 var _xr: XRInterface
 var _settings: Dictionary
 var _face_offset: Vector3
@@ -238,7 +239,7 @@ func _update_tools(delta: float, right: Dictionary, left: Dictionary) -> void:
 	_update_tool_hand(0, _tools, _left_tools.held, right, delta)
 	_update_tool_hand(1, _left_tools, _tools.held, left, delta)
 	if _grab.held and _tools.held != _billet_tool and _left_tools.held != _billet_tool:
-		_grab.release()
+		_release_billet()
 	for index in _billet_tool:
 		var tool := _tools.tools[index]
 		var held := index == _tools.held or index == _left_tools.held
@@ -384,20 +385,23 @@ func _process(delta: float) -> void:
 		var tip := pose * Vector3(_tools.tools[hammer].impact_offset)
 		if _sweep.apply(session.billet, tip, delta, session.config.hammer_radius_m,
 				session.config.hammer_mass_kg, _settings.maximum_sample_gap_s, _settings.maximum_sample_travel_m):
+			_placing_billet = false
 			session.strikes += 1
 			strike_landed = true
 	else:
 		_sweep.reset_tracking()
 	var started := Time.get_ticks_usec()
 	if not _grab.held:
-		if not _step_released_billet() or not session.purification.apply(session.billet):
+		var placing := _placing_billet
+		if not _step_released_billet() or (not placing and not session.purification.apply(session.billet)):
 			session.errors.append_array(session.billet.errors)
 			session.errors.append_array(session.purification.errors)
 			_fail()
 			set_process(false)
 			return
-		for event: Dictionary in session.purification.events:
-			session.purified_nodes[event.node] = 1
+		if not placing:
+			for event: Dictionary in session.purification.events:
+				session.purified_nodes[event.node] = 1
 	session.step_ms = float(Time.get_ticks_usec() - started) / 1000.0
 	if strike_landed:
 		_strike_audio.play_strike(session.billet, _sweep.last_contact)
@@ -416,14 +420,37 @@ func _support_height(point: Vector3) -> float:
 	return _room.position.y + ThermalContacts.support_height(point - _room.position)
 
 
+func _release_billet() -> void:
+	_grab.release()
+	_placing_billet = true
+
+
 func _step_released_billet() -> bool:
 	# The preview kernel has one flat support plane. Use the highest support
 	# under the billet's footprint so a piece spanning an edge stays supported.
 	var support: float = Teleport.FLOOR
-	for point: Dictionary in session.billet.nodes:
+	var lowest := INF
+	var nodes: Array[Dictionary] = session.billet.nodes
+	for point: Dictionary in nodes:
 		support = maxf(support, _support_height(point.position))
+		lowest = minf(lowest, point.position.y)
 	session.billet.tuning.anvil_height_m = support
-	return session.billet.step(session.config.step_s)
+	var dt: float = session.config.step_s
+	if _placing_billet:
+		# A grip is a rigid placement. Stop its common falling motion at
+		# touchdown before the planar clamp can turn that motion into strain.
+		var gravity: float = session.billet.tuning.gravity_m_s2[1]
+		var speed: float = nodes[0].velocity.y
+		var travel := speed * dt + 0.5 * gravity * dt * dt
+		var touchdown := lowest + travel <= support
+		if touchdown:
+			travel = support - lowest
+		for point: Dictionary in nodes:
+			point.position.y += travel
+			point.velocity.y = 0.0 if touchdown else speed + gravity * dt
+		_placing_billet = not touchdown
+		return true
+	return session.billet.step(dt)
 
 
 func _physics_process(delta: float) -> void:
@@ -470,7 +497,7 @@ func _run_bath_smoke(capture_path := "") -> void:
 		return
 	var held_temperature: float = session.summary().temperature_mean
 	var held_height: float = nodes[0].position.y
-	_grab.release()
+	_release_billet()
 	if not _step_released_billet() or session.billet.nodes[0].position.y >= held_height:
 		_setup_failed("Released billet did not begin falling under gravity.")
 		return
