@@ -85,6 +85,12 @@ jobs:
       - name: Verify Jolt tool drops
         run: godot --headless --xr-mode off --path "$RUNNER_TEMP/blacksmith-validation" --script tests/verify_tool_drop.gd
 
+      - name: Verify ordinary and steep billet drops
+        run: |
+          for fps in 30 120; do
+            godot --headless --fixed-fps "$fps" --xr-mode off --path "$RUNNER_TEMP/blacksmith-validation" --script tests/verify_billet_drop.gd
+          done
+
       - name: Measure tracked fixture compression
         run: godot --headless --path "$RUNNER_TEMP/blacksmith-validation" --script tests/measure_tracked_compression.gd
 

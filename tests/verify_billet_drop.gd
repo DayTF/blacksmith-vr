@@ -10,7 +10,7 @@ func _initialize() -> void:
 func _verify() -> void:
 	for native in [false, true]:
 		ProjectSettings.set_setting("blacksmith_preview/native_solver", native)
-		for angle in [0.0, 0.45]:
+		for angle in [0.0, 0.45, 1.26]:
 			var preview := Preview.instantiate()
 			root.add_child(preview)
 			var billet: RefCounted = preview.session.billet
@@ -23,25 +23,24 @@ func _verify() -> void:
 				return
 			var start: float = billet.nodes[0].position.y
 			preview._release_billet()
-			var frame_rate := 30 if is_zero_approx(angle) else 120
-			for frame in frame_rate / 10:
-				if not preview._step_released_billet(1.0 / frame_rate):
-					_fail("Billet mechanics failed during free fall.")
-					return
+			for tick in 8:
+				await physics_frame
+			preview._sync_placement()
 			var distance: float = start - billet.nodes[0].position.y
-			var expected: float = -0.5 * billet.tuning.gravity_m_s2[1] * 0.1 * 0.1
-			if absf(distance - expected) > 0.0001:
-				_fail("Billet fall speed changed with render frame rate.")
+			if distance < 0.04 or distance > 0.12:
+				_fail("Unexpected free fall distance: %s" % distance)
 				return
-			for step in 55:
-				if not preview._step_released_billet(preview.session.config.step_s):
-					_fail("Billet mechanics failed after release: " + str(billet.errors))
-					return
+			for tick in 120:
+				await physics_frame
+			preview._sync_placement()
 			var lowest := INF
 			for point: Dictionary in billet.nodes:
 				lowest = minf(lowest, point.position.y)
 			if absf(lowest - preview._support_height(anchor.origin)) > 0.001:
-				_fail("Released billet failed to reach the anvil.")
+				_fail("Released billet failed to reach the anvil: %s." % lowest)
+				return
+			if angle > 0.0 and preview._placement.basis.get_rotation_quaternion().get_angle() < 0.15:
+				_fail("Tilted billet did not rotate on landing.")
 				return
 			for link: Dictionary in billet.connections:
 				if link.broken:
@@ -50,8 +49,17 @@ func _verify() -> void:
 			if not is_equal_approx(initial_mass, billet.total_mass()):
 				_fail("Anvil placement changed billet mass.")
 				return
+			var top: Vector3 = billet.nodes[0].position
+			for point: Dictionary in billet.nodes:
+				if point.position.y > top.y:
+					top = point.position
+			preview._strike_billet(top + Vector3.UP * 0.01, 1.0 / 90.0)
+			if not preview._strike_billet(top - Vector3.UP * 0.001, 1.0 / 90.0) \
+					or preview._placement != null or not preview._step_released_billet():
+				_fail("Settled billet failed to return to granular hammer mechanics.")
+				return
 			preview.free()
-	print("Flat and tilted anvil placements passed on both backends.")
+	print("Flat, tilted and steep Jolt billet placements passed on both backends.")
 	quit()
 
 
