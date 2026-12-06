@@ -63,7 +63,7 @@ func apply(billet: RefCounted) -> bool:
 	if not has_spreading:
 		billet.purification_step_id = billet.step_id
 		return true
-	var exposure: Dictionary = surface.evaluate(nodes, billet.cells)
+	var exposure: Dictionary = surface.exposure(billet)
 	if exposure.is_empty():
 		errors.append_array(surface.errors)
 		return false

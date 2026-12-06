@@ -891,11 +891,14 @@ Eight simulated 4 m/s strikes reproduced up to four isolated points. Broken
 wire links and the original face triangulation were still drawn across the
 fracture, and the #49 density projection could couple separated points through
 their former cells. The density check and projection now only use tetrahedra
-whose points remain in one component of the surviving spring graph. The viewer
-opens severed faces and draws isolated points as small fragments. It can switch
-diagonals to preserve supported triangles. Fracture retains the original mass.
-The preview still uses the original cell topology. It does not reconstruct a
-closed fracture surface or simulate fragment-to-fragment collisions.
+whose points remain in one component of the surviving spring graph. The desktop and tracked previews reconstruct solid pieces
+after a structural grid edge breaks (#138). Each matter point owns a hexahedral
+dual volume. Intact axial neighbors share corners locally; separated sides
+retain their half-widths from the plastic rest lengths and local orientations.
+The exposed quads form the render mesh, including isolated corner grains.
+Room thermal exchange, desktop thermal inspection and surface purification
+use the reconstructed volumes and probe for burial. Weld contact still uses
+the original grid cells. Independent fragment collisions remain open in #159.
 
 ## Tracked hammer resistance (#54)
 

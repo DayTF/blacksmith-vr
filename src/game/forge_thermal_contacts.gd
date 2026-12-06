@@ -20,7 +20,7 @@ func _init(surface_tuning: Dictionary) -> void:
 
 func areas_by_station(billet: RefCounted, room_from_billet: Transform3D) -> Dictionary:
 	var nodes: Array[Dictionary] = billet.nodes
-	var exposed: Dictionary = _surface.evaluate(nodes, billet.cells, true)
+	var exposed: Dictionary = _surface.exposure(billet, true)
 	errors = _surface.errors
 	if exposed.is_empty():
 		return {}

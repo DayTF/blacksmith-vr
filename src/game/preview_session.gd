@@ -123,8 +123,14 @@ func advance(delta: float) -> bool:
 		if strikes == _last_sequence_strike:
 			_sequence_end_at = elapsed + float(config.settle_s)
 	var started := Time.get_ticks_usec()
-	if thermal_inspection and not step_thermal([{"areas": exposed_areas, "boundary": boundary}], config.step_s):
-		return false
+	if thermal_inspection:
+		var current: Dictionary = purification.surface.exposure(billet)
+		if current.is_empty():
+			errors = purification.surface.errors
+			return false
+		exposed_areas = current.areas
+		if not step_thermal([{"areas": exposed_areas, "boundary": boundary}], config.step_s):
+			return false
 	if not billet.step(config.step_s):
 		errors = billet.errors
 		return false
