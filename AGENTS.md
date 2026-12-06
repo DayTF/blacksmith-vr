@@ -1094,13 +1094,15 @@ a fixed-temperature contact boundary with a provisional conductance in
 `data/preview/environments.json`. Local peak cooling rates accumulate for
 the live billet, and quench feedback follows cooling of wet patches.
 
-Release restores gravity. A billet released in the bath falls to the tank
-floor and continues cooling. The mechanics preview uses the highest support
-under the billet footprint as its single plane. Tank walls are approximated
-by the rim footprint. This does not model side-wall collisions, fluid drag
-or independent supports for detached fragments. The staged XR scene accepts
-`--tracked-bath-smoke` for deterministic headless verification. Headset
-validation remains open.
+Releasing a whole connected billet gives its current shape and remaining mass
+to a Jolt convex rigid body. Placement updates positions, orientations, link
+directions and point velocities in the granular state as the billet falls,
+tumbles and settles against room colliders. Heat exchange continues. Regripping
+or landing a hammer strike returns motion to the grip or granular solver.
+The deforming solver and partial-fragment releases still use a single support
+plane. Fluid drag and independent fragment colliders remain open. The staged XR
+scene accepts `--tracked-bath-smoke` for headless verification. Headset validation
+remains open.
 
 ## Thermal crossing history (#92)
 
