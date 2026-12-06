@@ -3,8 +3,9 @@ extends RefCounted
 ## A disabled volume constraint is not empty space: damaged cells still occlude.
 
 const Geometry = preload("res://src/sim/billet_geometry.gd")
-const FACES = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4],
-	[2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]]
+const FracturedVolume = preload("res://src/sim/fractured_billet_volume.gd")
+const FACES = FracturedVolume.FACES
+var _fracture := FracturedVolume.new()
 var tuning: Dictionary
 var errors := PackedStringArray()
 
@@ -13,7 +14,19 @@ func _init(parameters: Dictionary) -> void:
 	tuning = parameters.duplicate(true)
 
 
-func evaluate(nodes: Array[Dictionary], cells: Array[Dictionary], include_boundary: bool = false) -> Dictionary:
+## Station exchange and purification consume areas indexed by original matter nodes.
+func exposure(billet: RefCounted, include_boundary := false) -> Dictionary:
+	if _fracture.update(billet):
+		return _evaluate(_fracture.vertices, _fracture.cells, include_boundary, billet.nodes.size())
+	return evaluate(billet.nodes, billet.cells, include_boundary)
+
+
+func evaluate(nodes: Array[Dictionary], cells: Array[Dictionary], include_boundary := false) -> Dictionary:
+	return _evaluate(nodes, cells, include_boundary, -1)
+
+
+func _evaluate(nodes: Array[Dictionary], cells: Array[Dictionary], include_boundary: bool,
+		matter_count: int) -> Dictionary:
 	errors.clear()
 	for key in ["probe_offset_m", "probe_cell_fraction", "minimum_tetra_volume_m3", "minimum_face_area_m2", "barycentric_tolerance"]:
 		var value: Variant = tuning.get(key)
@@ -82,7 +95,7 @@ func evaluate(nodes: Array[Dictionary], cells: Array[Dictionary], include_bounda
 	var boundary: Array[Dictionary] = []
 	var patches: Array[Dictionary] = []
 	var areas := PackedFloat64Array()
-	areas.resize(nodes.size())
+	areas.resize(nodes.size() if matter_count < 0 else matter_count)
 	for entries: Array in faces.values():
 		if entries.size() > 2:
 			return _fail("Non-manifold matter face.")
@@ -123,11 +136,12 @@ func evaluate(nodes: Array[Dictionary], cells: Array[Dictionary], include_bounda
 						touching[ids[corner]] = []
 					touching[ids[corner]].append(other)
 			if not buried:
-				areas[ids[corner]] += area / 4.0
+				var matter: int = ids[corner] if matter_count < 0 else cells[owner].matter_node
+				areas[matter] += area / 4.0
 				if include_boundary:
-					patches.append({"node": ids[corner], "center": point - normal * probe,
+					patches.append({"node": matter, "center": point - normal * probe,
 						"normal": normal, "area": area / 4.0})
-		if include_boundary:
+		if include_boundary and matter_count < 0:
 			var backing := {}
 			var face_index: int = entries[0].face_index
 			var cell_ids: PackedInt32Array = cells[owner].nodes

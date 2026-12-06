@@ -6,6 +6,7 @@ const Session = preload("res://src/game/preview_session.gd")
 const LayeredSession = preload("res://src/game/layered_preview_session.gd")
 const RoundedSurface = preload("res://src/game/rounded_billet_surface.gd")
 const Collection := preload("res://src/game/named_billet_collection.gd")
+const FracturedVolume = preload("res://src/sim/fractured_billet_volume.gd")
 const FractureGeometry = preload("res://src/game/fracture_preview_geometry.gd")
 
 @export var layered_replay := false
@@ -36,7 +37,7 @@ var _thermal_capture := false
 var _quench_capture := false
 var _verify_purification := false
 var _completed := false
-var _live_fragments: MultiMesh
+var _fractured_volume := FracturedVolume.new()
 var _collection_picker: OptionButton
 var _collection_store: Collection
 var _collection: Array[Collection.Entry] = []
@@ -169,23 +170,6 @@ func _build_visuals() -> void:
 	_purification_sites.multimesh.instance_count = session.billet.nodes.size()
 	_purification_sites.multimesh.visible_instance_count = 0
 	add_child(_purification_sites)
-	var fragment_mesh := SphereMesh.new()
-	fragment_mesh.radius = session.config.spacing_m * 0.12
-	fragment_mesh.height = fragment_mesh.radius * 2.0
-	fragment_mesh.radial_segments = 8
-	fragment_mesh.rings = 4
-	var fragment_material := StandardMaterial3D.new()
-	fragment_material.vertex_color_use_as_albedo = true
-	fragment_material.metallic = 0.55
-	fragment_mesh.material = fragment_material
-	var fragment_instances := MultiMesh.new()
-	fragment_instances.transform_format = MultiMesh.TRANSFORM_3D
-	fragment_instances.use_colors = true
-	fragment_instances.mesh = fragment_mesh
-	fragment_instances.instance_count = session.billet.nodes.size()
-	fragment_instances.visible_instance_count = 0
-	_live_fragments = fragment_instances
-	_fragments.multimesh = _live_fragments
 	add_child(_fragments)
 	add_child(_camera)
 	_camera.near = 0.005
@@ -211,8 +195,7 @@ func _box(size: Vector3, location: Vector3, color: Color, metallic: float) -> vo
 func _cache_faces() -> void:
 	var boundary := {}
 	for cell: Dictionary in session.billet.cells:
-		for corners in [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4],
-				[2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]]:
+		for corners in FracturedVolume.FACES:
 			var face: Array = []
 			for corner: int in corners:
 				face.append(cell.nodes[corner])
@@ -230,7 +213,7 @@ func _cache_faces() -> void:
 func _refresh(update_controls: bool = true) -> int:
 	var nodes: Array = session.billet.nodes
 	var links: Array[Dictionary] = session.billet.connections
-	var severed := FractureGeometry.broken_pairs(links)
+	var severed := 0
 	var colors := PackedColorArray()
 	var emissions := PackedFloat32Array()
 	var temperatures := {}
@@ -250,9 +233,54 @@ func _refresh(update_controls: bool = true) -> int:
 		emissions.append(sample[1] * session.config.emission_scale)
 	var triangles := SurfaceTool.new()
 	triangles.begin(Mesh.PRIMITIVE_TRIANGLES)
+	if _fractured_volume.update(session.billet):
+		FractureGeometry.append(triangles, _fractured_volume, colors, emissions)
+	else:
+		_append_intact_surface(triangles, nodes, colors, emissions)
+	_surface.mesh = triangles.commit()
+	var lines := SurfaceTool.new()
+	lines.begin(Mesh.PRIMITIVE_LINES)
+	lines.set_color(Color("322b22"))
+	for link in links:
+		if link.broken:
+			severed += 1
+		elif _show_wire:
+			for index: int in [link.a, link.b]:
+				lines.add_vertex(nodes[index].position + Vector3.UP * 0.00015)
+	_wire.mesh = lines.commit() if _show_wire and severed < links.size() else null
+	var marker_count := 0
+	for index in nodes.size():
+		var marked: bool = session.weld_marker_nodes.has(index) if layered_replay else session.purified_nodes[index] != 0
+		if marked:
+			_purification_sites.multimesh.set_instance_transform(marker_count, Transform3D(Basis.IDENTITY, nodes[index].position))
+			marker_count += 1
+	_purification_sites.multimesh.visible_instance_count = marker_count
+	if not update_controls:
+		return severed
+	if layered_replay:
+		_hammer.position = session.contact + Vector3.UP * session.hammer_height()
+		_status.text = "%s\n\n%d contacts under the hammer\n%d bonded patches\n\nGold · Mithril base\nBlue · Embersteel leaf\nMint · Bonded patch" % [
+			"Paused" if session.paused else session.stage, session.contacting_patches, session.bonded_patches]
+		return severed
+	var phase: float = fmod(session.elapsed, session.config.strike_interval_s) / session.config.strike_interval_s
+	_hammer.position = session.contact + Vector3.UP * (0.01 + session.config.hammer_lift_m * sin(phase * PI))
+	if session.finished or session.thermal_inspection:
+		_hammer.position = Vector3(-0.07, 0.08, -0.06)
+	var summary: Dictionary = session.summary()
+	_status.text = "%s\n\n%.0f °C mean · %.0f–%.0f °C range\n%d matter points  ·  %d strikes\n%d severed links\nMean plastic strain: %.4f\nImpurities: %.3f mg · slag: %.3f µg\nPurified surface points: %d\nLast sim + processes: %.1f ms\n\n%s" % [
+		session.materials.get_material(session.config.material_id).raw_data.name,
+		summary.temperature_mean, summary.temperature_min, summary.temperature_max, summary.nodes, session.strikes, summary.broken, summary.strain,
+		summary.impurity_mass_kg * 1e6, summary.discarded_mass_kg * 1e9, summary.purified_nodes, session.step_ms,
+		"Paused" if session.paused else ("Thermal inspection · " + session.boundary.id if session.thermal_inspection else ("Demo complete — replay or inspect" if session.finished else "Synthetic impacts · constant temperature"))]
+
+	return severed
+
+
+func _append_intact_surface(triangles: SurfaceTool, nodes: Array, colors: PackedColorArray,
+		emissions: PackedFloat32Array) -> void:
 	var vertex_count := 0
 	for face: Array in _faces:
-		for triangle: Array in FractureGeometry.visible_triangles(face, severed):
+		for triangle: Array in [[face[0], face[1], face[2]], [face[0], face[2], face[3]]]:
 			if _rounded_surface != null:
 				_rounded_surface.append(triangles, triangle, nodes, colors, emissions, vertex_count)
 				vertex_count += RoundedSurface.WEIGHTS.size()
@@ -266,56 +294,6 @@ func _refresh(update_controls: bool = true) -> int:
 				triangles.set_normal(normal)
 				triangles.set_color(colors[id])
 				triangles.add_vertex(nodes[id].position)
-	_surface.mesh = triangles.commit()
-	var lines := SurfaceTool.new()
-	lines.begin(Mesh.PRIMITIVE_LINES)
-	lines.set_color(Color("322b22"))
-	var bonded := PackedByteArray()
-	bonded.resize(nodes.size())
-	for link in links:
-		if link.broken:
-			continue
-		for index: int in [link.a, link.b]:
-			bonded[index] = 1
-			if _show_wire:
-				lines.add_vertex(nodes[index].position + Vector3.UP * 0.00015)
-	_wire.mesh = lines.commit() if _show_wire else null
-	var fragment_count := 0
-	if not severed.is_empty():
-		for index in nodes.size():
-			if bonded[index]:
-				continue
-			var fragment: Dictionary = nodes[index]
-			_fragments.multimesh.set_instance_transform(fragment_count, Transform3D(Basis.IDENTITY, fragment.position))
-			_fragments.multimesh.set_instance_color(fragment_count, colors[index])
-			fragment_count += 1
-	_fragments.multimesh.visible_instance_count = fragment_count
-	var marker_count := 0
-	for index in nodes.size():
-		var marked: bool = session.weld_marker_nodes.has(index) if layered_replay else session.purified_nodes[index] != 0
-		if marked:
-			_purification_sites.multimesh.set_instance_transform(marker_count, Transform3D(Basis.IDENTITY, nodes[index].position))
-			marker_count += 1
-	_purification_sites.multimesh.visible_instance_count = marker_count
-	if not update_controls:
-		return severed.size()
-	if layered_replay:
-		_hammer.position = session.contact + Vector3.UP * session.hammer_height()
-		_status.text = "%s\n\n%d contacts under the hammer\n%d bonded patches\n\nGold · Mithril base\nBlue · Embersteel leaf\nMint · Bonded patch" % [
-			"Paused" if session.paused else session.stage, session.contacting_patches, session.bonded_patches]
-		return severed.size()
-	var phase: float = fmod(session.elapsed, session.config.strike_interval_s) / session.config.strike_interval_s
-	_hammer.position = session.contact + Vector3.UP * (0.01 + session.config.hammer_lift_m * sin(phase * PI))
-	if session.finished or session.thermal_inspection:
-		_hammer.position = Vector3(-0.07, 0.08, -0.06)
-	var summary: Dictionary = session.summary()
-	_status.text = "%s\n\n%.0f °C mean · %.0f–%.0f °C range\n%d matter points  ·  %d strikes\n%d severed links\nMean plastic strain: %.4f\nImpurities: %.3f mg · slag: %.3f µg\nPurified surface points: %d\nLast sim + processes: %.1f ms\n\n%s" % [
-		session.materials.get_material(session.config.material_id).raw_data.name,
-		summary.temperature_mean, summary.temperature_min, summary.temperature_max, summary.nodes, session.strikes, summary.broken, summary.strain,
-		summary.impurity_mass_kg * 1e6, summary.discarded_mass_kg * 1e9, summary.purified_nodes, session.step_ms,
-		"Paused" if session.paused else ("Thermal inspection · " + session.boundary.id if session.thermal_inspection else ("Demo complete — replay or inspect" if session.finished else "Synthetic impacts · constant temperature"))]
-
-	return severed.size()
 
 
 func _build_ui() -> void:
@@ -446,7 +424,7 @@ func _show_collection_status(message: String) -> void:
 
 
 func _keep_current(item_name: String) -> void:
-	if _viewing_collection or (_surface.mesh == null and _fragments.multimesh.visible_instance_count == 0):
+	if _viewing_collection or _surface.mesh == null:
 		return
 	_show_collection_status("")
 	var item: RefCounted = session.solidify(item_name, _save_named_billet)
@@ -461,7 +439,7 @@ func _save_named_billet(item: RefCounted) -> bool:
 	var entry := Collection.Entry.new()
 	entry.terminal_bytes = var_to_bytes(item.terminal_state())
 	entry.mesh = _surface.mesh
-	entry.fragments = _capture_fragments()
+	entry.fragments = MultiMesh.new()
 	var result := _collection_store.save(entry)
 	if result != OK:
 		_show_collection_status("Could not save billet. " + error_string(result))
@@ -470,23 +448,11 @@ func _save_named_billet(item: RefCounted) -> bool:
 	return true
 
 
-func _capture_fragments() -> MultiMesh:
-	var snapshot := MultiMesh.new()
-	snapshot.transform_format = MultiMesh.TRANSFORM_3D
-	snapshot.use_colors = true
-	snapshot.mesh = _live_fragments.mesh
-	snapshot.instance_count = _live_fragments.visible_instance_count
-	for index in snapshot.instance_count:
-		snapshot.set_instance_transform(index, _live_fragments.get_instance_transform(index))
-		snapshot.set_instance_color(index, _live_fragments.get_instance_color(index))
-	return snapshot
-
-
 func _display_collection(index: int) -> void:
 	_viewing_collection = index > 0
 	_hammer.visible = not _viewing_collection
 	if not _viewing_collection:
-		_fragments.multimesh = _live_fragments
+		_fragments.multimesh = null
 		_refresh()
 		return
 	var saved := _collection[index - 1]
